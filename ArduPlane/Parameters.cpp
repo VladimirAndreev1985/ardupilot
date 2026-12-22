@@ -1323,6 +1323,15 @@ const AP_Param::GroupInfo ParametersG2::var_info[] = {
     AP_GROUPINFO("RNGFND_LND_DIST", 41, ParametersG2, rangefinder_land_engage_dist_m, 0),
 #endif
 
+    // @Param: SPDSCL_AIRSPD
+    // @DisplayName: Assumed airspeed for surface scaling
+    // @Description: Airspeed assumed when scaling the roll, pitch and yaw rate controllers if no airspeed sensor is available. 0 uses the legacy throttle based estimate, which is limited to the SCALING_SPEED band. The controllers scale their gains by sq(SCALING_SPEED/SPDSCL_AIRSPD), so the response is correct at the configured airspeed and degrades with the square of the speed error. Applies whenever non-zero, including while disarmed.
+    // @Units: m/s
+    // @Range: 0 300
+    // @Increment: 1
+    // @User: Advanced
+    AP_GROUPINFO("SPDSCL_AIRSPD", 42, ParametersG2, spdscl_airspd, 0),
+
     AP_GROUPEND
 };
 

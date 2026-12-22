@@ -566,6 +566,10 @@ public:
 
     AP_Float guided_timeout;
 
+    // assumed airspeed used for control surface scaling when there is no
+    // airspeed estimate available (0 = use the legacy throttle based value)
+    AP_Float        spdscl_airspd;
+
 #if AP_EXTERNAL_BINDING_ENABLED && AP_FOLLOW_ENABLED
     AP_Follow follow;
 #endif

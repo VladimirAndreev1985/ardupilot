@@ -54,6 +54,12 @@ float Plane::calc_speed_scaler(void)
             }
         }
 #endif
+    } else if (is_positive(g2.spdscl_airspd)) {
+        // no airspeed estimate: use the configured assumed airspeed. The
+        // throttle based estimate below cannot represent airspeeds far from
+        // SCALING_SPEED because the PID gains are scaled by sq(scaler)
+        speed_scaler = g.scaling_speed / MAX(g2.spdscl_airspd, 1.0f);
+        speed_scaler = constrain_float(speed_scaler, 0.01f, 10.0f);
     } else if (arming.is_armed_and_safety_off()) {
         // scale assumed surface movement using throttle output
         float throttle_out = MAX(SRV_Channels::get_output_scaled(SRV_Channel::k_throttle), 1);
