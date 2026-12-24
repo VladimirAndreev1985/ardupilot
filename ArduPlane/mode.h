@@ -994,6 +994,10 @@ private:
     // flag that we have already called autoenable fences once in MODE TAKEOFF
     bool have_autoenabled_fences;
 
+    // no-GPS launch branch state
+    bool nogps_launch_detected;
+    void update_nogps_launch(void);
+
 };
 #if MODE_AUTOLAND_ENABLED
 class ModeAutoLand: public Mode

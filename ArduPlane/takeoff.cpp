@@ -55,8 +55,21 @@ bool Plane::auto_takeoff_check(void)
        takeoff_state.waiting_for_rudder_neutral = false;
     }  
 
-    // Check for bad GPS
-    if (gps.status() < AP_GPS_FixType::FIX_3D) {
+    // No-GPS launch is an opt-in TAKEOFF mode branch for motorless gliders
+    // with no position source. Conventional AUTO and TAKEOFF still require a
+    // 3D GPS fix.
+    const bool nogps_takeoff = (g2.takeoff_nogps != 0 && control_mode == &mode_takeoff);
+    if (nogps_takeoff) {
+        // Without GPS, the acceleration trigger is the only positive launch
+        // evidence, so it must be enabled explicitly.
+        if (is_zero(g.takeoff_throttle_min_accel)) {
+            if (AP_HAL::timeout_expired(takeoff_state.bad_launch_report_ms, now, 2000U)) {
+                GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "No-GPS TAKEOFF needs TKOFF_THR_MINACC > 0");
+                takeoff_state.bad_launch_report_ms = now;
+            }
+            return false;
+        }
+    } else if (gps.status() < AP_GPS_FixType::FIX_3D) {
         // no auto takeoff without GPS lock
         return false;
     }
@@ -96,7 +109,8 @@ bool Plane::auto_takeoff_check(void)
         takeoff_state.launchTimerStarted = true;
         takeoff_state.last_tkoff_arm_time = now;
         if (now - takeoff_state.last_report_ms > 2000) {
-            gcs().send_text(MAV_SEVERITY_INFO, "Armed AUTO, xaccel = %.1f m/s/s, waiting %.1f sec",
+            gcs().send_text(MAV_SEVERITY_INFO, "Armed %s, xaccel = %.1f m/s/s, waiting %.1f sec",
+                              nogps_takeoff ? "no-GPS TAKEOFF" : "AUTO",
                               (double)TECS_controller.get_VXdot(), (double)(wait_time_ms*0.001f));
             takeoff_state.last_report_ms = now;
         }
@@ -105,7 +119,7 @@ bool Plane::auto_takeoff_check(void)
     // Only perform velocity check if not timed out
     if ((now - takeoff_state.last_tkoff_arm_time) > wait_time_ms+100U) {
         if (now - takeoff_state.last_report_ms > 2000) {
-            gcs().send_text(MAV_SEVERITY_WARNING, "Timeout AUTO");
+            gcs().send_text(MAV_SEVERITY_WARNING, "Timeout %s", nogps_takeoff ? "no-GPS TAKEOFF" : "AUTO");
             takeoff_state.last_report_ms = now;
         }
         goto no_launch;
@@ -117,7 +131,8 @@ bool Plane::auto_takeoff_check(void)
             (!fly_inverted() && labs(ahrs.roll_sensor) > 3000)) {
             // reached on every loop while the attitude stays bad
             if (AP_HAL::timeout_expired(takeoff_state.bad_launch_report_ms, now, 2000U)) {
-                GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "Bad launch AUTO, pitch %d roll %d",
+                GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "Bad launch %s, pitch %d roll %d",
+                              nogps_takeoff ? "no-GPS TAKEOFF" : "AUTO",
                               int(roundf(ahrs.get_pitch_deg())), int(roundf(ahrs.get_roll_deg())));
                 takeoff_state.bad_launch_report_ms = now;
             }
@@ -126,10 +141,17 @@ bool Plane::auto_takeoff_check(void)
         }
     }
 
-    // Check ground speed and time delay
-    if (((gps.ground_speed() > g.takeoff_throttle_min_speed || is_zero(g.takeoff_throttle_min_speed))) &&
+    // Check ground speed and time delay. A no-GPS launch is triggered by the
+    // acceleration event plus delay and attitude check alone.
+    if ((nogps_takeoff ||
+         (gps.ground_speed() > g.takeoff_throttle_min_speed || is_zero(g.takeoff_throttle_min_speed))) &&
         ((now - takeoff_state.last_tkoff_arm_time) >= wait_time_ms)) {
-        gcs().send_text(MAV_SEVERITY_INFO, "Triggered AUTO. GPS speed = %.1f", (double)gps.ground_speed());
+        if (nogps_takeoff) {
+            gcs().send_text(MAV_SEVERITY_INFO, "Triggered no-GPS TAKEOFF, xaccel = %.1f",
+                              (double)TECS_controller.get_VXdot());
+        } else {
+            gcs().send_text(MAV_SEVERITY_INFO, "Triggered AUTO. GPS speed = %.1f", (double)gps.ground_speed());
+        }
         takeoff_state.launchTimerStarted = false;
         takeoff_state.last_tkoff_arm_time = 0;
         takeoff_state.start_time_ms = now;
@@ -346,6 +368,12 @@ int16_t Plane::get_takeoff_pitch_min_cd(void)
  */
 int8_t Plane::takeoff_tail_hold(void)
 {
+    if (g2.takeoff_nogps != 0 && control_mode == &mode_takeoff) {
+        // no-GPS launch drives the pitch attitude directly; tail hold would
+        // override it with a fixed elevator deflection
+        return 0;
+    }
+
     bool in_takeoff = ((plane.flight_stage == AP_FixedWing::FlightStage::TAKEOFF) ||
                        (control_mode == &mode_fbwa && auto_state.fbwa_tdrag_takeoff_mode));
     if (!in_takeoff) {

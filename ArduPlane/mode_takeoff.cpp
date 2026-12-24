@@ -65,12 +65,31 @@ bool ModeTakeoff::_enter()
     takeoff_mode_setup = false;
     have_autoenabled_fences = false;
     plane.auto_state.height_below_takeoff_to_level_off_cm = 0;
+    nogps_launch_detected = false;
+
+    if (plane.g2.takeoff_nogps != 0) {
+        plane.auto_state.baro_takeoff_alt = plane.barometer.get_altitude();
+        if (is_zero(plane.g.takeoff_throttle_min_accel)) {
+            gcs().send_text(MAV_SEVERITY_WARNING, "TKOFF_NOGPS requires TKOFF_THR_MINACC > 0");
+        }
+        if (plane.g2.takeoff_throttle_accel_count != 1) {
+            gcs().send_text(MAV_SEVERITY_WARNING, "TKOFF_NOGPS requires TKOFF_ACCEL_CNT = 1");
+        }
+        if (level_pitch > 5) {
+            gcs().send_text(MAV_SEVERITY_WARNING, "TKOFF_NOGPS limits TKOFF_LVL_PITCH to 5 deg");
+        }
+    }
 
     return true;
 }
 
 void ModeTakeoff::update()
 {
+    if (plane.g2.takeoff_nogps != 0) {
+        update_nogps_launch();
+        return;
+    }
+
     // don't setup waypoints if we dont have a valid position and home!
     if (!(plane.current_loc.initialised() && AP::ahrs().home_is_set())) {
         plane.calc_nav_roll();
@@ -201,7 +220,78 @@ void ModeTakeoff::update()
 
 void ModeTakeoff::navigate()
 {
+    if (plane.g2.takeoff_nogps != 0) {
+        // no position or waypoint navigation in the no-GPS launch branch
+        return;
+    }
+
     // Zero indicates to use WP_LOITER_RAD
     plane.update_loiter(0);
+}
+
+/*
+  Position-free launch sequence for motorless catapult gliders.
+  Until launch is detected, hold zero roll and pitch with zero throttle.
+  After detection, hold the wings level and the configured low pitch,
+  with a high-speed surface scaler selected by calc_speed_scaler().
+  The pilot exits TAKEOFF mode manually when speed has dropped to the
+  SPDSCL_AIRSPD reference speed.
+ */
+void ModeTakeoff::update_nogps_launch()
+{
+    if (!plane.arming.is_armed_and_safety_off()) {
+        // disarm resets the launch sequence
+        takeoff_mode_setup = false;
+        nogps_launch_detected = false;
+        memset(&plane.takeoff_state, 0, sizeof(plane.takeoff_state));
+        plane.auto_state.baro_takeoff_alt = plane.barometer.get_altitude();
+        plane.nav_roll_cd = 0;
+        plane.nav_pitch_cd = 0;
+        SRV_Channels::set_output_scaled(SRV_Channel::k_throttle, 0.0);
+        return;
+    }
+
+    if (!takeoff_mode_setup) {
+        if (is_zero(plane.g.takeoff_throttle_min_accel)) {
+            // without GPS the acceleration event is mandatory; do not arm
+            // the launch timer or command any attitude while it is missing
+            plane.nav_roll_cd = 0;
+            plane.nav_pitch_cd = 0;
+            SRV_Channels::set_output_scaled(SRV_Channel::k_throttle, 0.0);
+            return;
+        }
+        plane.set_flight_stage(AP_FixedWing::FlightStage::TAKEOFF);
+        plane.auto_state.baro_takeoff_alt = plane.barometer.get_altitude();
+        plane.auto_state.takeoff_pitch_cd = MIN(int16_t(level_pitch), 5) * 100;
+        plane.auto_state.takeoff_altitude_rel_cm = target_alt * 100;
+        plane.auto_state.rotation_complete = false;
+        plane.steer_state.hold_course_cd = -1;
+        plane.takeoff_state.start_time_ms = 0;
+        plane.takeoff_state.level_off_start_time_ms = 0;
+        plane.takeoff_state.throttle_max_timer_ms = 0;
+        plane.takeoff_state.launchTimerStarted = false;
+        plane.takeoff_state.last_tkoff_arm_time = 0;
+        plane.takeoff_state.last_check_ms = 0;
+        takeoff_mode_setup = true;
+        nogps_launch_detected = false;
+        gcs().send_text(MAV_SEVERITY_INFO, "No-GPS TAKEOFF active: waiting for launch accel");
+    }
+
+    plane.set_flight_stage(AP_FixedWing::FlightStage::TAKEOFF);
+    SRV_Channels::set_output_scaled(SRV_Channel::k_throttle, 0.0);
+
+    if (!nogps_launch_detected) {
+        plane.nav_roll_cd = 0;
+        plane.nav_pitch_cd = 0;
+        if (plane.auto_takeoff_check()) {
+            nogps_launch_detected = true;
+            gcs().send_text(MAV_SEVERITY_INFO, "No-GPS TAKEOFF launch detected, pitch %.0f deg",
+                              plane.auto_state.takeoff_pitch_cd * 0.01f);
+        }
+        return;
+    }
+
+    plane.nav_roll_cd = 0;
+    plane.nav_pitch_cd = plane.auto_state.takeoff_pitch_cd;
 }
 

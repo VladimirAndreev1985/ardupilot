@@ -82,6 +82,13 @@ bool Plane::suppress_throttle(void)
         return false;
     }
 
+    if (g2.takeoff_nogps != 0 && control_mode == &mode_takeoff) {
+        // No-GPS launch is for motorless gliders: ModeTakeoff runs its own
+        // IMU launch detector, and the throttle channel stays suppressed.
+        throttle_suppressed = true;
+        return true;
+    }
+
 #if HAL_PARACHUTE_ENABLED
     if (control_mode->does_auto_throttle() && parachute.release_initiated()) {
         // throttle always suppressed in auto-throttle modes after parachute release initiated
@@ -611,6 +618,12 @@ float Plane::apply_throttle_limits(float throttle_in)
  */
 void Plane::set_throttle(void)
 {
+    if (g2.takeoff_nogps != 0 && control_mode == &mode_takeoff) {
+        // No-GPS launch is for motorless gliders: the throttle channel is
+        // always zero, regardless of TKOFF_THR_IDLE or THR_SUPP_MAN.
+        SRV_Channels::set_output_scaled(SRV_Channel::k_throttle, 0.0);
+        return;
+    }
 
     // Update voltage scaling
     g2.fwd_batt_cmp.update();

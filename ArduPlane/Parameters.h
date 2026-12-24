@@ -570,6 +570,13 @@ public:
     // airspeed estimate available (0 = use the legacy throttle based value)
     AP_Float        spdscl_airspd;
 
+    // enable the no-GPS launch branch of TAKEOFF mode for motorless gliders
+    AP_Int8         takeoff_nogps;
+
+    // assumed airspeed used for control surface scaling while in TAKEOFF mode
+    // with TKOFF_NOGPS enabled (0 = use SPDSCL_AIRSPD)
+    AP_Float        spdscl_takeoff_airspd;
+
 #if AP_EXTERNAL_BINDING_ENABLED && AP_FOLLOW_ENABLED
     AP_Follow follow;
 #endif

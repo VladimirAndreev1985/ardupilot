@@ -54,25 +54,35 @@ float Plane::calc_speed_scaler(void)
             }
         }
 #endif
-    } else if (is_positive(g2.spdscl_airspd)) {
+    } else {
         // no airspeed estimate: use the configured assumed airspeed. The
         // throttle based estimate below cannot represent airspeeds far from
         // SCALING_SPEED because the PID gains are scaled by sq(scaler)
-        speed_scaler = g.scaling_speed / MAX(g2.spdscl_airspd, 1.0f);
-        speed_scaler = constrain_float(speed_scaler, 0.01f, 10.0f);
-    } else if (arming.is_armed_and_safety_off()) {
-        // scale assumed surface movement using throttle output
-        float throttle_out = MAX(SRV_Channels::get_output_scaled(SRV_Channel::k_throttle), 1);
-        // we use a fixed value here as changing the trim throttle
-        // value is often done at runtime - and changing that
-        // shouldn't change the speed scaler here (it will change the
-        // effective PID values)
-        speed_scaler = sqrtf(AP_PLANE_TRIM_THROTTLE_DEFAULT / throttle_out);
-        // This case is constrained tighter as we don't have real speed info
-        speed_scaler = constrain_float(speed_scaler, 0.6f, 1.67f);
-    } else {
-        // no speed estimate and not armed, use a unit scaling
-        speed_scaler = 1;
+        float assumed_airspeed = g2.spdscl_airspd;
+        if (g2.takeoff_nogps != 0 && control_mode == &mode_takeoff &&
+            is_positive(g2.spdscl_takeoff_airspd)) {
+            // no-GPS launch uses a separate, higher reference speed for the
+            // high-speed part of the catapult launch until the pilot leaves
+            // TAKEOFF mode
+            assumed_airspeed = g2.spdscl_takeoff_airspd;
+        }
+        if (is_positive(assumed_airspeed)) {
+            speed_scaler = g.scaling_speed / MAX(assumed_airspeed, 1.0f);
+            speed_scaler = constrain_float(speed_scaler, 0.01f, 10.0f);
+        } else if (arming.is_armed_and_safety_off()) {
+            // scale assumed surface movement using throttle output
+            float throttle_out = MAX(SRV_Channels::get_output_scaled(SRV_Channel::k_throttle), 1);
+            // we use a fixed value here as changing the trim throttle
+            // value is often done at runtime - and changing that
+            // shouldn't change the speed scaler here (it will change the
+            // effective PID values)
+            speed_scaler = sqrtf(AP_PLANE_TRIM_THROTTLE_DEFAULT / throttle_out);
+            // This case is constrained tighter as we don't have real speed info
+            speed_scaler = constrain_float(speed_scaler, 0.6f, 1.67f);
+        } else {
+            // no speed estimate and not armed, use a unit scaling
+            speed_scaler = 1;
+        }
     }
     if (!plane.ahrs.using_airspeed_sensor()  && 
         (plane.flight_option_enabled(FlightOptions::SURPRESS_TKOFF_SCALING)) &&
@@ -89,6 +99,12 @@ bool Plane::stick_mixing_enabled(void)
 {
     if (!rc().has_valid_input()) {
         // never stick mix without valid RC
+        return false;
+    }
+
+    if (g2.takeoff_nogps != 0 && control_mode == &mode_takeoff) {
+        // no-GPS launch holds its launch attitude; a manual exit from
+        // TAKEOFF mode is used instead of stick mixing
         return false;
     }
 #if AP_FENCE_ENABLED

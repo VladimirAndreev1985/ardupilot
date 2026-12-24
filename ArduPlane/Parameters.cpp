@@ -1332,6 +1332,22 @@ const AP_Param::GroupInfo ParametersG2::var_info[] = {
     // @User: Advanced
     AP_GROUPINFO("SPDSCL_AIRSPD", 42, ParametersG2, spdscl_airspd, 0),
 
+    // @Param: TKOFF_NOGPS
+    // @DisplayName: Enable no-GPS TAKEOFF launch mode
+    // @Description: When enabled, TAKEOFF mode runs a position-free launch sequence for motorless catapult gliders without GPS or airspeed sensor. Launch is detected from longitudinal acceleration (TKOFF_THR_MINACC must be non-zero) and attitude checks; no waypoint, loiter, GPS fix or motor throttle is used. Before launch detection the attitude targets are held at zero roll and zero pitch; after detection the wings are held level and pitch is limited to 5 degrees. The pilot exits TAKEOFF mode manually, at which point SPDSCL_AIRSPD takes over. Leave disabled for conventional GPS/motor takeoffs.
+    // @Values: 0:Disabled,1:Enabled
+    // @User: Advanced
+    AP_GROUPINFO("TKOFF_NOGPS", 43, ParametersG2, takeoff_nogps, 0),
+
+    // @Param: SPDSCL_TKOFF_SPD
+    // @DisplayName: Assumed airspeed for surface scaling in no-GPS TAKEOFF
+    // @Description: Airspeed assumed for surface scaling while in TAKEOFF mode with TKOFF_NOGPS=1 and no airspeed estimate available. Used instead of SPDSCL_AIRSPD while in TAKEOFF mode; set it to at or above the expected high-speed launch speed (e.g. 220 m/s for a 200 m/s catapult launch) so that the attitude controller gain is safe during the fast part of the flight. 0 uses SPDSCL_AIRSPD. The pilot must switch out of TAKEOFF mode when speed has dropped to the SPDSCL_AIRSPD reference speed.
+    // @Units: m/s
+    // @Range: 0 300
+    // @Increment: 1
+    // @User: Advanced
+    AP_GROUPINFO("SPDSCL_TKOFF_SPD", 44, ParametersG2, spdscl_takeoff_airspd, 0),
+
     AP_GROUPEND
 };
 
